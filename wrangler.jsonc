@@ -1,0 +1,7 @@
+// Optional: deploy as Cloudflare Workers static assets (Cloudflare's recommended path for new projects).
+// Not needed for Cloudflare Pages.  Usage:  npm run build && npx wrangler deploy
+{
+  "name": "dcs-chef",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./dist" }
+}
