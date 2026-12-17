@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ArgDef, ToggleValue } from '../lib/engine/types';
+  import Select from './Select.svelte';
 
   let { def, value = $bindable(), id }: { def: ArgDef; value: any; id: string } = $props();
 
@@ -16,9 +17,7 @@
   <label class="arg" class:wide for={id}>
     <span class="lbl">{def.name}</span>
     {#if def.type === 'option'}
-      <select {id} class="field" bind:value>
-        {#each def.options ?? [] as o}<option value={o}>{o}</option>{/each}
-      </select>
+      <Select {id} bind:value options={def.options ?? []} label={def.name} />
     {:else if def.type === 'number'}
       <input {id} class="field mono" type="number" bind:value min={def.min} max={def.max} step={def.step ?? 1} />
     {:else if def.type === 'text'}
@@ -26,9 +25,7 @@
     {:else if def.type === 'toggleString'}
       <div class="toggle">
         <input {id} class="field mono" bind:value={(value as ToggleValue).string} spellcheck="false" autocomplete="off" />
-        <select class="field enc" bind:value={(value as ToggleValue).option} aria-label="{def.name} format">
-          {#each def.options ?? [] as o}<option value={o}>{o}</option>{/each}
-        </select>
+        <div class="enc"><Select bind:value={(value as ToggleValue).option} options={def.options ?? []} label="{def.name} format" compact /></div>
       </div>
     {:else}
       <input {id} class="field mono" bind:value spellcheck="false" autocomplete="off" />
@@ -42,7 +39,7 @@
   .lbl { font-size: 11px; color: var(--muted); font-weight: 550; letter-spacing: .02em; }
   .toggle { display: flex; gap: 6px; }
   .toggle .field:first-child { flex: 1; min-width: 0; }
-  .enc { width: 92px; flex: none; font-size: 12px; }
+  .enc { width: 98px; flex: none; }
   .check { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-2); cursor: pointer; flex: 1 1 100%; user-select: none; }
   .check input { position: absolute; opacity: 0; pointer-events: none; }
   .box {

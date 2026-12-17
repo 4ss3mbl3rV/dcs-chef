@@ -71,9 +71,23 @@ The build output is a **static site**: host it on Cloudflare Pages, GitHub Pages
 
 ### GitHub (Actions + Pages)
 
-The repo includes `.github/workflows/build-deploy.yml`. On every push and pull request it installs, type-checks, tests and builds, and attaches the built site to the run as **dcs-chef-dist**. Pushes to `main` are also deployed to **GitHub Pages**.
+The repo includes `.github/workflows/build-deploy.yml`. On every push and pull request it installs, type-checks, tests and builds, and attaches the built site to the run as **dcs-chef-dist**. Pushes to the default branch (`main` or `master`) are also deployed to **GitHub Pages**.
 
 One-time setup: **Settings → Pages → Build and deployment → Source: GitHub Actions**. The site then appears at `https://<user>.github.io/<repo>/`. Asset paths are relative, so the sub-path works without any config change.
+
+### Cloudflare (Pages or Workers)
+
+**Pages** — Workers & Pages → Create → Pages → connect the GitHub repo, then:
+
+| Setting | Value |
+|---|---|
+| Framework preset | None (or Vite) |
+| Build command | `npm run build` |
+| Build output directory | `dist` |
+
+Node 24 is picked up from `.nvmrc`. `public/_headers` is copied into the build and applies the same strict CSP and security headers as `nginx.conf`. Add a custom domain under the project's **Custom domains** tab.
+
+**Workers static assets** (Cloudflare's recommended route for new projects): `npm run build && npx wrangler deploy` uses `wrangler.jsonc`. In the dashboard, Workers & Pages → Create → Import a repository, with build command `npm run build` and deploy command `npx wrangler deploy`.
 
 ### Docker (hardened nginx, strict CSP)
 
@@ -127,7 +141,8 @@ It appears in the UI automatically, because the operation catalogue is generated
 - DCS brand blue `#1367D2` and light `#F3F3F3` are the theme anchors. The dark theme uses deep navy surfaces with brand-blue accents, and the light theme uses `#F3F3F3` with white panels
 - The header uses the official secondary (horizontal) logo, swapped by theme: blue + light text on dark, blue + black text on light. On narrow screens it shows the shield symbol only. The favicon is the unmodified shield symbol
 - Panel markers (node + glow) echo the circuit-trace dots of the DCS symbol
-- Fonts are self-hosted (Inter, JetBrains Mono), so there are no external requests
+- Fonts are self-hosted, so there are no external requests: Inter (UI) and JetBrains Mono (data) for Latin text, **Noto Sans Lao Looped** for Lao and **Chakra Petch** for Thai. The Lao and Thai faces are limited by `unicode-range` (see `src/fonts.css`), so they apply automatically wherever Lao or Thai text appears, including input and output, without changing Latin text
+- Dropdowns use a custom themed component (`Select.svelte`) instead of the browser's native list. It supports full keyboard control (↑ ↓ Home End Enter Esc, type-to-jump) and flips upward near the bottom of the screen
 
 ## Credits & licence
 

@@ -1,5 +1,6 @@
 @import '@fontsource-variable/inter';
 @import '@fontsource-variable/jetbrains-mono';
+@import './fonts.css';
 
 /* ============ DCS brand tokens ============ */
 :root {
@@ -9,8 +10,8 @@
   --dcs-blue-300: #6aa6f2;
   --dcs-light: #f3f3f3;
 
-  --font-ui: 'Inter Variable', 'Noto Sans Lao Looped', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-mono: 'JetBrains Mono Variable', ui-monospace, 'Cascadia Code', Consolas, monospace;
+  --font-ui: 'Inter Variable', 'DCS Lao', 'DCS Thai', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono Variable', 'DCS Lao', 'DCS Thai', ui-monospace, 'Cascadia Code', Consolas, monospace;
 
   --radius: 10px;
   --radius-sm: 7px;

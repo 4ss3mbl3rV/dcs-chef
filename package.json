@@ -2,7 +2,7 @@
   "name": "dcs-chef",
   "private": true,
   "version": "1.0.0",
-  "description": "DCS Chef \u2014 the Data Cyber Shield data-transformation workbench (CyberChef-inspired rebuild)",
+  "description": "DCS Chef — the Data Cyber Shield data-transformation workbench (CyberChef-inspired rebuild)",
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
@@ -24,6 +24,8 @@
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.2",
     "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "@fontsource-variable/noto-sans-lao-looped": "^5.3.1",
+    "@fontsource/chakra-petch": "^5.3.1",
     "fflate": "^0.8.4",
     "hash-wasm": "^4.13.0"
   },
