@@ -19,8 +19,11 @@
     return cards.length;
   }
 
+  let fileHover = $state(false);
+
   function onDragOver(e: DragEvent) {
     const types = e.dataTransfer?.types ?? [];
+    if (types.includes('Files')) { e.preventDefault(); e.stopPropagation(); e.dataTransfer!.dropEffect = 'copy'; fileHover = true; return; }
     if (!types.includes('application/x-dcs-op') && !types.includes('application/x-dcs-step')) return;
     e.preventDefault();
     e.dataTransfer!.dropEffect = types.includes('application/x-dcs-step') ? 'move' : 'copy';
@@ -28,6 +31,13 @@
   }
 
   function onDrop(e: DragEvent) {
+    if (e.dataTransfer?.types.includes('Files')) {
+      e.preventDefault(); e.stopPropagation();
+      fileHover = false; dropAt = null;
+      const f = e.dataTransfer.files[0];
+      if (f) app.openRecipeFile(f);
+      return;
+    }
     const op = e.dataTransfer?.getData('application/x-dcs-op');
     const from = e.dataTransfer?.getData('application/x-dcs-step');
     const at = dropAt ?? app.recipe.length;
@@ -39,6 +49,7 @@
   function stepDragStart(e: DragEvent, i: number) {
     e.dataTransfer!.setData('application/x-dcs-step', String(i));
     e.dataTransfer!.effectAllowed = 'move';
+    app.dragStep = i;
   }
 
   function move(i: number, d: number) {
@@ -52,21 +63,28 @@
 <section class="panel recipe">
   <div class="panel-head">
     <span class="panel-title">Recipe</span>
-    <span class="panel-meta">{app.recipe.length} step{app.recipe.length === 1 ? '' : 's'}</span>
+    <span class="panel-meta" title={app.recipeName}>
+      {#if app.recipeName}<span class="rname">{app.recipeName}</span>{' · '}{/if}{app.recipe.length} step{app.recipe.length === 1 ? '' : 's'}
+    </span>
     <span class="spacer"></span>
-    <button class="icon-btn" title="Save recipe" onclick={() => (app.modal = 'recipes')}><Icon name="save" /></button>
+    <button class="icon-btn" title="Open a recipe file (Ctrl+O)" onclick={() => app.openRecipeFile()}><Icon name="folder" /></button>
+    <button class="icon-btn" title="Save recipe to your computer (Ctrl+S)" disabled={!app.recipe.length} onclick={() => app.saveRecipeToFile()}><Icon name="save" /></button>
     <button class="icon-btn" title="Clear recipe" disabled={!app.recipe.length} onclick={() => app.clearRecipe()}><Icon name="trash" /></button>
   </div>
 
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="steps" bind:this={listEl} ondragover={onDragOver} ondrop={onDrop} ondragleave={(e) => { if (!listEl.contains(e.relatedTarget as Node)) dropAt = null; }}>
+  <div class="steps" bind:this={listEl} ondragover={onDragOver} ondrop={onDrop} ondragleave={(e) => { if (!listEl.contains(e.relatedTarget as Node)) { dropAt = null; fileHover = false; } }}>
+    {#if fileHover}
+      <div class="file-drop"><Icon name="book" size={24} /><strong>Drop to open recipe file</strong><span>.json recipe or CyberChef recipe</span></div>
+    {/if}
     {#each app.recipe as step, i (step)}
       {@const meta = app.opMap.get(step.op)}
       {#if dropAt === i}<div class="drop-line"></div>{/if}
-      <article class="step" data-step={i}
+      <article class="step" data-step={i} class:dragging={app.dragStep === i}
         class:disabled={step.disabled} class:error={err?.step === i} class:paused={stoppedAt === i}
         class:flow={meta?.category === 'Flow control'}>
-        <header class="step-head" draggable="true" ondragstart={(e) => stepDragStart(e, i)}>
+        <header class="step-head" draggable="true" ondragstart={(e) => stepDragStart(e, i)} ondragend={() => { app.dragStep = null; dropAt = null; }}
+          title="Drag to reorder · drag onto Operations to remove">
           <span class="grip"><Icon name="grip" size={14} stroke={3} /></span>
           <span class="num">{i + 1}</span>
           <button class="title" onclick={() => (collapsed[i] = !collapsed[i])} title={meta?.description}>
@@ -81,7 +99,7 @@
             <button class="icon-btn sm" class:active={step.breakpoint} title="Breakpoint — stop before this step" onclick={() => (step.breakpoint = !step.breakpoint)}>
               <Icon name="pause" size={14} />
             </button>
-            <button class="icon-btn sm del" title="Remove step" onclick={() => app.removeStep(i)}><Icon name="x" size={14} /></button>
+            <button class="icon-btn sm del" title="Remove step" onclick={() => app.removeStepWithUndo(i)}><Icon name="x" size={14} /></button>
           </div>
         </header>
         {#if !collapsed[i] && meta && meta.args.length}
@@ -106,6 +124,7 @@
         <div class="glyph"><Icon name="layers" size={26} /></div>
         <strong>Build your recipe</strong>
         <span>Drag operations here, double-click one,<br />or search and press <kbd>Enter</kbd>.</span>
+        <button class="btn sm" onclick={() => app.openRecipeFile()}><Icon name="folder" size={13} /> Open a recipe file</button>
       </div>
     {/if}
   </div>
@@ -126,7 +145,16 @@
 
 <style>
   .recipe { height: 100%; }
-  .steps { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .steps { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; position: relative; }
+  .rname { color: var(--accent-ink); font-weight: 600; }
+  .panel-meta { max-width: 190px; }
+  .file-drop {
+    position: absolute; inset: 8px; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+    border: 2px dashed var(--accent); border-radius: var(--radius); background: color-mix(in srgb, var(--panel) 85%, transparent);
+    color: var(--text-2); pointer-events: none; animation: rise .15s var(--ease);
+  }
+  .file-drop :global(svg) { color: var(--accent); }
+  .file-drop span { font-size: 12px; color: var(--muted); }
   .step {
     border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-2);
     animation: rise .2s var(--ease); position: relative; flex: none;
@@ -137,6 +165,7 @@
   }
   .step.flow::before { background: var(--warn); }
   .step.disabled { opacity: .5; }
+  .step.dragging { opacity: .4; border-style: dashed; }
   .step.disabled .title { text-decoration: line-through; }
   .step.error { border-color: var(--danger); background: var(--danger-soft); }
   .step.error::before { background: var(--danger); }

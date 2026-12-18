@@ -1,7 +1,9 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
-  import { app, chef, coerceArg as coerce } from '../lib/state.svelte';
+  import { app, chef } from '../lib/state.svelte';
   import { parseRecipe, toJSON } from '../lib/recipeFormat';
+  import { saveRecipeFile, suggestName } from '../lib/recipeFile';
+  import type { RecipeStep } from '../lib/engine/types';
 
   let name = $state('');
   let importText = $state('');
@@ -9,30 +11,28 @@
   const base = import.meta.env.BASE_URL;
 
   const exportText = $derived(toJSON(app.recipe));
+  const placeholder = $derived(app.recipeName || (app.recipe.length ? suggestName(app.recipe) : 'Recipe name'));
 
-  function saveCurrent() {
-    if (!app.recipe.length) { app.toast('Recipe is empty', 'err'); return; }
-    const n = name.trim() || `Recipe ${app.saved.length + 1}`;
-    app.saved = [{ name: n, recipe: JSON.parse(JSON.stringify(app.recipe)), savedAt: Date.now() }, ...app.saved.filter((s) => s.name !== n)];
-    name = '';
-    app.toast(`Saved “${n}”`, 'ok');
+  $effect(() => { if (app.modal === 'recipes') name = app.recipeName; });
+
+  async function saveFromModal() {
+    if (await app.saveRecipeToFile(name)) app.modal = null;
   }
 
   function doImport() {
     importErr = '';
     try {
       const r = parseRecipe(importText);
-      const unknown = r.filter((s) => !app.opMap.has(s.op)).map((s) => s.op);
-      const known = r.filter((s) => app.opMap.has(s.op));
-      if (!known.length) throw new Error(unknown.length ? `No supported operations found (unknown: ${unknown.join(', ')})` : 'Empty recipe');
-      app.recipe = known.map((s) => ({ ...s, args: app.defaultsFor(s.op).map((d, i) => coerce(d, s.args[i])) }));
-      app.toast(unknown.length ? `Imported ${known.length} steps · skipped: ${unknown.join(', ')}` : `Imported ${known.length} steps`, unknown.length ? 'info' : 'ok');
+      if (!r.length) throw new Error('Empty recipe');
+      const skipped = app.loadRecipe(r);
+      if (!app.recipe.length) throw new Error(`No supported operations found (unknown: ${skipped.join(', ')})`);
+      app.toast(skipped.length ? `Imported ${app.recipe.length} steps · skipped: ${skipped.join(', ')}` : `Imported ${app.recipe.length} steps`, skipped.length ? 'info' : 'ok');
       importText = '';
       app.modal = null;
     } catch (e: any) { importErr = e.message; }
   }
 
-  const SAMPLES = [
+  const SAMPLES: { name: string; recipe: RecipeStep[] }[] = [
     { name: 'Decode Base64 → Gunzip', recipe: [{ op: 'From Base64', args: [] }, { op: 'Gunzip', args: [] }] },
     { name: 'Hunt IOCs in logs (unique, defanged)', recipe: [{ op: 'Extract IP addresses', args: [true, false, true, false, true, true] }, { op: 'Defang IP Addresses', args: [] }] },
     { name: 'URL triage: fang → parse', recipe: [{ op: 'Fang URL', args: [] }, { op: 'Parse URI', args: [] }] },
@@ -41,9 +41,16 @@
     { name: 'Binary triage: strings (min length 6)', recipe: [{ op: 'Strings', args: ['All', 6] }] },
   ];
 
-  function loadRecipe(r: { recipe: any[] }) {
-    app.recipe = r.recipe.map((s) => ({ op: s.op, args: app.defaultsFor(s.op).map((d, i) => coerce(d, s.args?.[i])), disabled: s.disabled, breakpoint: s.breakpoint }));
+  function use(r: { name: string; recipe: RecipeStep[] }, keepName = true) {
+    app.loadRecipe(r.recipe, keepName ? r.name : '');
     app.modal = null;
+  }
+
+  // Recipes saved in the browser by the earlier version: let people turn them into files.
+  async function legacyToFile(s: { name: string; recipe: RecipeStep[] }) {
+    const r = await saveRecipeFile({ name: s.name, recipe: s.recipe });
+    if (r === 'saved' || r === 'downloaded') app.toast(`Saved “${s.name}” as a file`, 'ok');
+    else if (r === 'blocked') app.toast('Saving files is blocked here', 'err');
   }
 
   function onKey(e: KeyboardEvent) { if (e.key === 'Escape') app.modal = null; }
@@ -59,36 +66,49 @@
         <header><h2><Icon name="book" size={18} /> Recipes</h2><button class="icon-btn" onclick={() => (app.modal = null)} aria-label="Close"><Icon name="x" /></button></header>
         <div class="grid">
           <section>
-            <h3>Save current recipe</h3>
+            <h3>Save to your computer</h3>
             <div class="row">
-              <input class="field" bind:value={name} placeholder="Recipe name" onkeydown={(e) => e.key === 'Enter' && saveCurrent()} />
-              <button class="btn primary" onclick={saveCurrent}><Icon name="save" size={14} /> Save</button>
+              <input class="field" bind:value={name} {placeholder} aria-label="Recipe name"
+                onkeydown={(e) => e.key === 'Enter' && saveFromModal()} />
+              <button class="btn primary" onclick={saveFromModal} disabled={!app.recipe.length}><Icon name="save" size={14} /> Save file</button>
             </div>
-            <h3>Saved</h3>
-            {#if !app.saved.length}<p class="muted">Nothing saved yet. Saved recipes stay in this browser.</p>{/if}
-            <ul class="saved">
-              {#each app.saved as s (s.name)}
-                <li>
-                  <button class="link" onclick={() => loadRecipe(s)}>
-                    <strong>{s.name}</strong>
-                    <span>{s.recipe.map((x) => x.op).join(' → ')}</span>
-                  </button>
-                  <button class="icon-btn" title="Delete" onclick={() => (app.saved = app.saved.filter((x) => x !== s))}><Icon name="trash" size={14} /></button>
-                </li>
-              {/each}
-            </ul>
+            <p class="muted">Saves a <code>.json</code> recipe file you can keep, back up, put in Git or send to your team. <kbd>Ctrl</kbd> <kbd>S</kbd> saves straight away.</p>
+
+            <h3>Open a recipe file</h3>
+            <div class="row">
+              <button class="btn" onclick={() => app.openRecipeFile()}><Icon name="folder" size={14} /> Open file…</button>
+              <span class="muted">or drop it onto the Recipe panel · <kbd>Ctrl</kbd> <kbd>O</kbd></span>
+            </div>
+
+            {#if app.saved.length}
+              <h3>Saved in this browser (earlier version)</h3>
+              <p class="muted">Recipes are now saved as files. Save these as files to keep them, then delete them here.</p>
+              <ul class="saved">
+                {#each app.saved as s (s.name)}
+                  <li>
+                    <button class="link" onclick={() => use(s)}>
+                      <strong>{s.name}</strong>
+                      <span>{s.recipe.map((x) => x.op).join(' → ')}</span>
+                    </button>
+                    <button class="icon-btn" title="Save as file" onclick={() => legacyToFile(s)}><Icon name="download" size={14} /></button>
+                    <button class="icon-btn" title="Delete from this browser" onclick={() => (app.saved = app.saved.filter((x) => x !== s))}><Icon name="trash" size={14} /></button>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+
             <h3>DCS starter recipes</h3>
             <ul class="saved">
               {#each SAMPLES as s}
-                <li><button class="link" onclick={() => loadRecipe(s)}><strong>{s.name}</strong><span>{s.recipe.map((x) => x.op).join(' → ')}</span></button></li>
+                <li><button class="link" onclick={() => use(s, false)}><strong>{s.name}</strong><span>{s.recipe.map((x) => x.op).join(' → ')}</span></button></li>
               {/each}
             </ul>
           </section>
           <section>
-            <h3>Export (JSON)</h3>
+            <h3>Copy as text (JSON)</h3>
             <textarea class="field" rows="7" readonly value={exportText}></textarea>
             <button class="btn sm" onclick={() => navigator.clipboard.writeText(exportText).then(() => app.toast('Recipe JSON copied', 'ok'))}><Icon name="copy" size={13} /> Copy JSON</button>
-            <h3>Import</h3>
+            <h3>Paste a recipe</h3>
             <p class="muted">Paste JSON or a CyberChef recipe — both “Chef format” <code>From_Base64('A-Za-z0-9+/=',true)</code> and JSON exports work for supported operations.</p>
             <textarea class="field" rows="5" bind:value={importText} placeholder="[&#123;&quot;op&quot;:&quot;From Base64&quot;,&quot;args&quot;:[]&#125;]"></textarea>
             {#if importErr}<p class="err">{importErr}</p>{/if}
@@ -117,7 +137,8 @@
                 <tr><td><kbd>Ctrl</kbd> <kbd>Enter</kbd></td><td>Bake</td></tr>
                 <tr><td><kbd>Ctrl</kbd> <kbd>K</kbd></td><td>Search operations</td></tr>
                 <tr><td><kbd>↑</kbd> <kbd>↓</kbd> <kbd>Enter</kbd></td><td>Pick & add from search</td></tr>
-                <tr><td><kbd>Ctrl</kbd> <kbd>S</kbd></td><td>Save recipe</td></tr>
+                <tr><td><kbd>Ctrl</kbd> <kbd>S</kbd></td><td>Save recipe to a file</td></tr>
+                <tr><td><kbd>Ctrl</kbd> <kbd>O</kbd></td><td>Open a recipe file</td></tr>
                 <tr><td><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>L</kbd></td><td>Toggle light / dark</td></tr>
                 <tr><td><kbd>Shift</kbd> + drop</td><td>Add files to batch</td></tr>
               </tbody>
@@ -145,7 +166,8 @@
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; padding: 18px; }
   section { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
   section > p { margin: 0 0 6px; line-height: 1.6; }
-  .row { display: flex; gap: 8px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .row .field { flex: 1; min-width: 160px; }
   .muted { color: var(--muted); font-size: 12.5px; line-height: 1.55; margin: 0; }
   .err { color: var(--danger); font-size: 12.5px; margin: 0; }
   code { font-family: var(--font-mono); font-size: 11.5px; background: var(--panel-3); padding: 1px 4px; border-radius: 4px; }

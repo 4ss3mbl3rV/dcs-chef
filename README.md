@@ -34,8 +34,9 @@ Measured in the dev container (2 vCPU, headless Chrome): **25 different hashes o
 - **Input**: text, a single file (any size) or many files / whole folders (drag a folder in). Shift-drop appends to a batch. A ZIP can be **expanded straight into a batch**
 - **Output**: text / hexdump / **image preview** (PNG, JPEG, GIF, WebP and other image types are detected), file-type detection, copy, download with the correct extension, "replace input with output", maximise
 - **Batch**: live progress, throughput (MB/s), per-file status, cancel, **Download all (.zip)**, **Merge** (concatenate all text outputs, e.g. IOCs across every log)
-- **Recipes**: save to the browser, export/import JSON, **import CyberChef recipes** (both "Chef format" `From_Base64('A-Za-z0-9+/=',true)` and JSON), share links (`#recipe=…&input=…`). CyberChef-style links also load when the operation names match
-- **Keyboard**: `Ctrl+Enter` bake · `Ctrl+K` search · `Ctrl+S` recipes · `Ctrl+Shift+L` theme
+- **Recipes**: **save to a file on your computer** (`.dcschef.json`, via the system Save dialog in Chrome/Edge, or a download elsewhere) and **open** it again with the button, Ctrl+O, or by dropping the file onto the Recipe panel. Files can be backed up, committed to Git or shared with the team. Copy/paste as JSON, **import CyberChef recipes** (both "Chef format" `From_Base64('A-Za-z0-9+/=',true)` and JSON), share links (`#recipe=…&input=…`). CyberChef-style links also load when the operation names match
+- **Privacy**: input text is **not** kept after a refresh by default. The save icon in the Input header turns on "remember input", which keeps it in this browser only. Recipes, favourites and settings are always remembered
+- **Keyboard**: `Ctrl+Enter` bake · `Ctrl+K` search · `Ctrl+S` save recipe file · `Ctrl+O` open recipe file · `Ctrl+Shift+L` theme
 - Responsive: a tabbed layout on tablets and phones
 
 ### Operations

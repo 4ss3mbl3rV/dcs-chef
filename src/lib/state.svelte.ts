@@ -2,6 +2,7 @@
 import { Chef } from './chef';
 import type { BakeResult, OpMeta, RecipeStep } from './engine/types';
 import { decodeShare } from './recipeFormat';
+import { saveRecipeFile, readRecipeFile, pickRecipeFile, suggestName } from './recipeFile';
 
 export const chef = new Chef();
 
@@ -63,7 +64,11 @@ class AppState {
   wrap = $state<boolean>(load('wrap', true));
 
   recipe = $state<RecipeStep[]>(load('recipe', []));
-  inputText = $state<string>(load('input', ''));
+  /** Name of the recipe file last saved/opened (shown in the Recipe panel). */
+  recipeName = $state<string>(load('recipeName', ''));
+  /** Off by default: pasted evidence shouldn't linger in the browser after the tab closes. */
+  rememberInput = $state<boolean>(load('rememberInput', false));
+  inputText = $state<string>(this.rememberInput ? load('input', '') : '');
   files = $state.raw<InputFile[]>([]);
   selected = $state(0);
 
@@ -81,7 +86,9 @@ class AppState {
   private batchAbort: AbortController | null = null;
   batchRecipeKey = '';
 
-  toasts = $state<{ id: number; text: string; kind: 'ok' | 'err' | 'info' }[]>([]);
+  toasts = $state<{ id: number; text: string; kind: 'ok' | 'err' | 'info'; action?: { label: string; run: () => void } }[]>([]);
+  /** Index of the recipe step currently being dragged (null when not dragging). */
+  dragStep = $state<number | null>(null);
   modal = $state<null | 'recipes' | 'about'>(null);
   mobileTab = $state<'ops' | 'recipe' | 'input' | 'output'>('input');
 
@@ -91,6 +98,7 @@ class AppState {
 
   async init() {
     this.ops = await chef.catalog();
+    if (!this.rememberInput) { try { localStorage.removeItem(KEY + 'input'); } catch { /* ignore */ } }
     this.applyHash();
     this.recipe = this.recipe.filter((s) => this.opMap.has(s.op));
     addEventListener('hashchange', () => this.applyHash());
@@ -111,16 +119,19 @@ class AppState {
   persist() {
     save('theme', this.theme); save('favs', this.favourites); save('saved', this.saved);
     save('autoBake', this.autoBake); save('wrap', this.wrap);
-    save('recipe', this.recipe);
-    save('input', this.inputText.length < 512 * 1024 ? this.inputText : '');
+    save('recipe', this.recipe); save('recipeName', this.recipeName);
+    save('rememberInput', this.rememberInput);
+    if (this.rememberInput && this.inputText.length < 512 * 1024) save('input', this.inputText);
+    else try { localStorage.removeItem(KEY + 'input'); } catch { /* ignore */ }
   }
 
-  toast(text: string, kind: 'ok' | 'err' | 'info' = 'info') {
+  toast(text: string, kind: 'ok' | 'err' | 'info' = 'info', action?: { label: string; run: () => void }) {
     const id = Math.random();
-    this.toasts.push({ id, text, kind });
+    this.toasts.push({ id, text, kind, action });
     if (this.toasts.length > 3) this.toasts.shift();
-    setTimeout(() => { this.toasts = this.toasts.filter((t) => t.id !== id); }, 2200);
+    setTimeout(() => this.dismissToast(id), action ? 6000 : 2200);
   }
+  dismissToast(id: number) { this.toasts = this.toasts.filter((t) => t.id !== id); }
 
   // ---------------- Recipe editing ----------------
   defaultsFor(name: string): unknown[] {
@@ -137,7 +148,58 @@ class AppState {
     this.recipe.splice(to > from ? to - 1 : to, 0, s);
   }
   removeStep(i: number) { this.recipe.splice(i, 1); }
-  clearRecipe() { this.recipe = []; }
+
+  /** Remove a step and offer Undo (used by the × button and by dragging a step back to Operations). */
+  removeStepWithUndo(i: number) {
+    const [step] = this.recipe.splice(i, 1);
+    if (!step) return;
+    const snapshot = JSON.parse(JSON.stringify(step));
+    this.toast(`Removed “${step.op}”`, 'info', {
+      label: 'Undo',
+      run: () => this.recipe.splice(Math.min(i, this.recipe.length), 0, snapshot),
+    });
+  }
+  clearRecipe() { this.recipe = []; this.recipeName = ''; }
+
+  /** Replace the recipe, dropping unknown ops and normalising args. Returns skipped op names. */
+  loadRecipe(steps: RecipeStep[], name = ''): string[] {
+    const unknown = steps.filter((s) => !this.opMap.has(s.op)).map((s) => s.op);
+    this.recipe = steps.filter((s) => this.opMap.has(s.op)).map((s) => ({
+      op: s.op,
+      args: this.defaultsFor(s.op).map((d, i) => coerceArg(d, s.args?.[i])),
+      ...(s.disabled ? { disabled: true } : {}),
+      ...(s.breakpoint ? { breakpoint: true } : {}),
+    }));
+    this.recipeName = name;
+    return unknown;
+  }
+
+  /** Save the current recipe as a file on the user's computer. */
+  async saveRecipeToFile(name?: string): Promise<boolean> {
+    if (!this.recipe.length) { this.toast('Recipe is empty — add some operations first', 'err'); return false; }
+    const n = (name ?? '').trim() || this.recipeName || suggestName(this.recipe);
+    const r = await saveRecipeFile({ name: n, recipe: JSON.parse(JSON.stringify(this.recipe)) });
+    if (r === 'saved') { this.recipeName = n; this.toast(`Saved “${n}” to your computer`, 'ok'); }
+    else if (r === 'downloaded') { this.recipeName = n; this.toast(`Downloaded “${n}” — check your Downloads folder`, 'ok'); }
+    else if (r === 'blocked') this.toast('Saving files is blocked here — use Recipes → Copy JSON', 'err');
+    return r === 'saved' || r === 'downloaded';
+  }
+
+  /** Open a recipe file (or load one dropped onto the app). */
+  async openRecipeFile(file?: Blob & { name?: string }) {
+    const f = file ?? (await pickRecipeFile());
+    if (!f) return;
+    try {
+      const rf = await readRecipeFile(f);
+      if (!rf.recipe.length) throw new Error('No recipe steps found');
+      const skipped = this.loadRecipe(rf.recipe, rf.name);
+      if (!this.recipe.length) throw new Error(`No supported operations (unknown: ${skipped.join(', ')})`);
+      this.modal = null;
+      this.toast(skipped.length ? `Opened “${rf.name}” · skipped: ${skipped.join(', ')}` : `Opened “${rf.name}” (${this.recipe.length} steps)`, skipped.length ? 'info' : 'ok');
+    } catch (e: any) {
+      this.toast(`Couldn't open recipe: ${e?.message ?? e}`, 'err');
+    }
+  }
   toggleFav(name: string) {
     this.favourites = this.favourites.includes(name) ? this.favourites.filter((f) => f !== name) : [...this.favourites, name];
   }
@@ -247,10 +309,4 @@ class AppState {
 
 export const app = new AppState();
 
-export function download(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url; a.download = name;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
-}
+export { download } from './download';

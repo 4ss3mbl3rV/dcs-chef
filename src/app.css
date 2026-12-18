@@ -192,3 +192,9 @@ kbd {
 @keyframes pulse { 50% { opacity: .45; } }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .spin { animation: spin .9s linear infinite; }
+
+/* Data must render exactly as typed: no programming ligatures (e.g. "/=", "!=", "=>", "0x"). */
+.mono, code, kbd, pre, textarea, input, .sel-list {
+  font-variant-ligatures: none;
+  font-feature-settings: "liga" 0, "calt" 0;
+}

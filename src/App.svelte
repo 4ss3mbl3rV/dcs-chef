@@ -24,7 +24,7 @@
   $effect(() => { document.documentElement.dataset.theme = app.theme; });
   $effect(() => {
     // persist on any relevant change (cheap; debounced by microtask batching)
-    JSON.stringify([app.recipe, app.favourites, app.saved, app.autoBake, app.wrap, app.theme]);
+    JSON.stringify([app.recipe, app.favourites, app.saved, app.autoBake, app.wrap, app.theme, app.rememberInput]);
     app.inputText;
     const t = setTimeout(() => app.persist(), 300);
     return () => clearTimeout(t);
@@ -56,7 +56,8 @@
     const mod = e.ctrlKey || e.metaKey;
     if (mod && e.key === 'Enter') { e.preventDefault(); app.bake(); }
     else if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); if (narrow) app.mobileTab = 'ops'; setTimeout(() => opsPanel?.focusSearch()); }
-    else if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); app.modal = 'recipes'; }
+    else if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); app.saveRecipeToFile(); }
+    else if (mod && e.key.toLowerCase() === 'o') { e.preventDefault(); app.openRecipeFile(); }
     else if (mod && e.shiftKey && e.key.toLowerCase() === 'l') { e.preventDefault(); app.theme = app.theme === 'dark' ? 'light' : 'dark'; }
   }
 
@@ -107,7 +108,12 @@
 
   <div class="toasts" aria-live="polite">
     {#each app.toasts as t (t.id)}
-      <div class="toast {t.kind}"><Icon name={t.kind === 'err' ? 'alert' : t.kind === 'ok' ? 'check' : 'info'} size={14} /> {t.text}</div>
+      <div class="toast {t.kind}" class:has-action={!!t.action}>
+        <Icon name={t.kind === 'err' ? 'alert' : t.kind === 'ok' ? 'check' : 'info'} size={14} /> {t.text}
+        {#if t.action}
+          <button class="toast-action" onclick={() => { t.action!.run(); app.dismissToast(t.id); }}>{t.action.label}</button>
+        {/if}
+      </div>
     {/each}
   </div>
 
@@ -143,6 +149,12 @@
     display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; font-size: 12.5px; font-weight: 550;
     background: var(--panel); border: 1px solid var(--border-strong); box-shadow: var(--shadow); animation: rise .2s var(--ease);
   }
+  .toast.has-action { pointer-events: auto; padding-right: 6px; }
+  .toast-action {
+    margin-left: 6px; height: 26px; padding: 0 12px; border-radius: 999px; border: 0;
+    background: var(--accent); color: #fff; font-weight: 650; font-size: 12px;
+  }
+  .toast-action:hover { background: var(--dcs-blue-600); }
   .toast.ok :global(svg) { color: var(--ok); }
   .toast.err { border-color: var(--danger); color: var(--danger); }
   .toast.info :global(svg) { color: var(--accent); }

@@ -68,6 +68,22 @@
     hover = null;
   }
 
+  // Dragging a recipe step back onto this pane removes it.
+  let removeHover = $state(false);
+  let removeDepth = 0;
+  const isStep = (e: DragEvent) => !!e.dataTransfer?.types.includes('application/x-dcs-step');
+  function onStepEnter(e: DragEvent) { if (!isStep(e)) return; e.preventDefault(); removeDepth++; removeHover = true; hover = null; }
+  function onStepOver(e: DragEvent) { if (!isStep(e)) return; e.preventDefault(); e.dataTransfer!.dropEffect = 'move'; }
+  function onStepLeave(e: DragEvent) { if (!isStep(e)) return; removeDepth = Math.max(0, removeDepth - 1); if (!removeDepth) removeHover = false; }
+  function onStepDrop(e: DragEvent) {
+    if (!isStep(e)) return;
+    e.preventDefault();
+    removeDepth = 0; removeHover = false;
+    const i = Number(e.dataTransfer!.getData('application/x-dcs-step'));
+    app.dragStep = null;
+    if (Number.isInteger(i) && i >= 0 && i < app.recipe.length) app.removeStepWithUndo(i);
+  }
+
   function showInfo(e: MouseEvent, op: OpMeta) {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     hover = { op, y: r.top };
@@ -102,7 +118,16 @@
   </li>
 {/snippet}
 
-<section class="panel ops">
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<section class="panel ops" class:remove-target={app.dragStep !== null}
+  ondragenter={onStepEnter} ondragover={onStepOver} ondragleave={onStepLeave} ondrop={onStepDrop}>
+  {#if app.dragStep !== null}
+    <div class="remove-zone" class:hot={removeHover}>
+      <div class="rz-icon"><Icon name="trash" size={26} /></div>
+      <strong>{removeHover ? 'Release to remove' : 'Drop here to remove'}</strong>
+      <span>“{app.recipe[app.dragStep]?.op}”</span>
+    </div>
+  {/if}
   <div class="panel-head">
     <span class="panel-title">Operations</span>
     <span class="panel-meta">{app.ops.length}</span>
@@ -153,7 +178,19 @@
 {/if}
 
 <style>
-  .ops { height: 100%; }
+  .ops { height: 100%; position: relative; }
+  .remove-zone {
+    position: absolute; inset: 0; z-index: 10; border-radius: var(--radius);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; padding: 20px;
+    background: color-mix(in srgb, var(--panel) 88%, transparent); backdrop-filter: blur(2px);
+    border: 2px dashed var(--border-strong); color: var(--text-2);
+    pointer-events: none; animation: rise .15s var(--ease); transition: background .15s, border-color .15s, color .15s;
+  }
+  .remove-zone span { font-size: 12.5px; color: var(--muted); max-width: 90%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rz-icon { width: 56px; height: 56px; border-radius: 16px; display: grid; place-items: center; background: var(--panel-3); color: var(--muted); transition: all .15s; }
+  .remove-zone.hot { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, var(--panel)); color: var(--danger); }
+  .remove-zone.hot .rz-icon { background: var(--danger); color: #fff; transform: scale(1.08); box-shadow: 0 8px 24px -8px var(--danger); }
+  .remove-zone.hot span { color: var(--text-2); }
   .search {
     display: flex; align-items: center; gap: 8px; margin: 10px; padding: 0 8px 0 10px; height: 34px;
     border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--input-bg); color: var(--muted);

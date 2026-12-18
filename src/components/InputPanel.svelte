@@ -79,6 +79,14 @@
     <span class="spacer"></span>
     <button class="icon-btn" title="Open file(s) — or drag & drop anywhere here" onclick={() => fileInput.click()}><Icon name="files" /></button>
     <button class="icon-btn" title="Open a folder (batch)" onclick={() => folderInput.click()}><Icon name="folder" /></button>
+    {#if app.mode === 'text'}
+      <button class="icon-btn" class:active={app.rememberInput}
+        title={app.rememberInput ? 'Remembering input after refresh (saved in this browser) — click to stop' : 'Input is cleared on refresh — click to remember it in this browser'}
+        aria-pressed={app.rememberInput}
+        onclick={() => { app.rememberInput = !app.rememberInput; app.toast(app.rememberInput ? 'Input will be kept in this browser after refresh' : 'Input will be cleared on refresh', 'info'); }}>
+        <Icon name="save" />
+      </button>
+    {/if}
     <button class="icon-btn" title="Clear input" onclick={() => app.clearInput()}><Icon name="trash" /></button>
     <input bind:this={fileInput} type="file" multiple hidden onchange={(e) => { const f = filesFromInput(e.currentTarget.files); if (f.length) load(f); e.currentTarget.value = ''; }} />
     <input bind:this={folderInput} type="file" webkitdirectory hidden onchange={(e) => { const f = filesFromInput(e.currentTarget.files); if (f.length) load(f); e.currentTarget.value = ''; }} />

@@ -124,7 +124,7 @@ export function parseRecipe(text: string): RecipeStep[] {
   if (!t) return [];
   if (t.startsWith('[') || t.startsWith('{')) {
     const v = JSON.parse(t);
-    const arr = Array.isArray(v) ? v : [v];
+    const arr = Array.isArray(v) ? v : Array.isArray(v?.recipe) ? v.recipe : [v];
     return arr.map((s: any) => ({ op: String(s.op), args: Array.isArray(s.args) ? s.args : [], disabled: !!s.disabled, breakpoint: !!s.breakpoint }));
   }
   return parseChefFormat(t);
