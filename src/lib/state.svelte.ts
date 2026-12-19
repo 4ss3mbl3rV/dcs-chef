@@ -10,6 +10,16 @@ const KEY = 'dcs-chef:';
 function load<T>(k: string, d: T): T {
   try { const v = localStorage.getItem(KEY + k); return v === null ? d : JSON.parse(v); } catch { return d; }
 }
+/** Per-tab storage: survives a refresh, gone when the tab or browser is closed. */
+function loadSession<T>(k: string, d: T): T {
+  try { const v = sessionStorage.getItem(KEY + k); return v === null ? d : JSON.parse(v); } catch { return d; }
+}
+function saveSession(k: string, v: unknown) {
+  try { sessionStorage.setItem(KEY + k, JSON.stringify(v)); } catch { /* quota / privacy mode */ }
+}
+// Recipes are no longer kept between visits: remove any left by earlier versions.
+try { localStorage.removeItem(KEY + 'recipe'); localStorage.removeItem(KEY + 'recipeName'); } catch { /* ignore */ }
+
 function save(k: string, v: unknown) {
   try { localStorage.setItem(KEY + k, JSON.stringify(v)); } catch { /* quota / privacy mode */ }
 }
@@ -70,9 +80,10 @@ class AppState {
   autoBake = $state<boolean>(load('autoBake', true));
   wrap = $state<boolean>(load('wrap', true));
 
-  recipe = $state<RecipeStep[]>(load('recipe', []));
+  /** Kept only for this tab (survives refresh); every new visit starts with an empty recipe. */
+  recipe = $state<RecipeStep[]>(loadSession('recipe', []));
   /** Name of the recipe file last saved/opened (shown in the Recipe panel). */
-  recipeName = $state<string>(load('recipeName', ''));
+  recipeName = $state<string>(loadSession('recipeName', ''));
   /** Off by default: pasted evidence shouldn't linger in the browser after the tab closes. */
   rememberInput = $state<boolean>(load('rememberInput', false));
   inputText = $state<string>(this.rememberInput ? load('input', '') : '');
@@ -126,7 +137,7 @@ class AppState {
   persist() {
     save('theme', this.theme); save('favs', this.favourites); save('saved', this.saved);
     save('autoBake', this.autoBake); save('wrap', this.wrap);
-    save('recipe', this.recipe); save('recipeName', this.recipeName);
+    saveSession('recipe', this.recipe); saveSession('recipeName', this.recipeName);
     save('rememberInput', this.rememberInput);
     if (this.rememberInput && this.inputText.length < 512 * 1024) save('input', this.inputText);
     else try { localStorage.removeItem(KEY + 'input'); } catch { /* ignore */ }
