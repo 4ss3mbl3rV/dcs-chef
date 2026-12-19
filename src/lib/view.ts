@@ -1,4 +1,4 @@
-import { isProbablyText, toHex } from './engine/util';
+import { classifyBytes, toHex, type TextKind } from './engine/util';
 import { detectFileType } from './engine/filetype';
 
 export const HEX_LIMIT = 64 * 1024;
@@ -16,13 +16,14 @@ export function hexdump(b: Uint8Array, limit = HEX_LIMIT): string {
   return lines.join('\n');
 }
 
-export interface Preview { text: string; bytes: Uint8Array; isText: boolean; truncated: boolean; fileType: ReturnType<typeof detectFileType>; }
+export interface Preview { text: string; bytes: Uint8Array; isText: boolean; kind: TextKind; truncated: boolean; fileType: ReturnType<typeof detectFileType>; }
 
 export async function blobPreview(blob: Blob, limit = 1_000_000): Promise<Preview> {
   const bytes = new Uint8Array(await blob.slice(0, limit).arrayBuffer());
-  const isText = isProbablyText(bytes);
+  const kind = classifyBytes(bytes);
+  const isText = kind === 'text';
   return {
-    bytes, isText, truncated: blob.size > limit,
+    bytes, isText, kind, truncated: blob.size > limit,
     text: isText ? new TextDecoder().decode(bytes) : '',
     fileType: isText ? null : detectFileType(bytes),
   };

@@ -6,6 +6,7 @@
   import { formatBytes } from '../lib/engine/util';
   import { blobPreview, hexdump, countLines, type Preview } from '../lib/view';
   import type { InputFile } from '../lib/state.svelte';
+  import { MAX_IN_MEMORY_BYTES } from '../lib/engine/types';
 
   let fileInput: HTMLInputElement;
   let folderInput: HTMLInputElement;
@@ -36,9 +37,13 @@
     if (files.length) load(files, e.shiftKey || e.altKey);
   }
 
-  function load(files: { name: string; file: Blob }[], append = false) {
-    app.setFiles(files, append && app.files.length > 0);
-    app.toast(files.length === 1 ? `Loaded ${files[0].name} (${formatBytes(files[0].file.size)})` : `Loaded ${app.files.length} files — batch mode`, 'ok');
+  let loading = $state(false);
+  async function load(files: { name: string; file: Blob }[], append = false) {
+    loading = true;
+    try {
+      const n = await app.addFiles(files, append && app.files.length > 0);
+      if (n) app.toast(n === 1 && app.files.length === 1 ? `Loaded ${app.files[0].name} (${formatBytes(app.files[0].size)})` : `Loaded ${app.files.length} files — batch mode`, 'ok');
+    } finally { loading = false; }
   }
 
   function onPaste(e: ClipboardEvent) {
@@ -112,7 +117,20 @@
           {/if}
           <button class="icon-btn" title="Remove file" onclick={() => app.clearInput()}><Icon name="x" /></button>
         </div>
-        <div class="file-note"><Icon name="cpu" size={13} /> Read directly inside a worker — never loaded into the page. Hash & entropy ops stream it in 8 MB chunks.</div>
+        <div class="file-note">
+          {#if single.inMemory}
+            <Icon name="check" size={13} /> Copied into memory — later changes to the file on disk won't affect it.
+          {:else}
+            <Icon name="stream" size={13} /> Large file: read from disk in 8 MB chunks inside a worker. Don't move or edit it while working.
+          {/if}
+        </div>
+        {#if single.size > MAX_IN_MEMORY_BYTES}
+          <div class="file-warn">
+            <Icon name="alert" size={14} />
+            <span><strong>Over 2 GB — browsers can't load this into memory.</strong> Only streaming operations work on it: hashes (MD5, SHA…, Generate all hashes), CRC, Entropy and Frequency distribution, as the first step.
+            For a .tar.gz evidence archive, extract it on your computer and drop the folder in for batch mode.</span>
+          </div>
+        {/if}
         {#if preview}
           <pre class="file-preview mono">{preview.isText ? preview.text : hexdump(preview.bytes, 1024)}</pre>
         {/if}
@@ -141,6 +159,9 @@
       </VirtualList>
     {/if}
 
+    {#if loading}
+      <div class="drop-overlay"><div class="drop-card"><span class="spin"><Icon name="zap" size={24} /></span><strong>Loading files…</strong></div></div>
+    {/if}
     {#if dragging}
       <div class="drop-overlay">
         <div class="drop-card">
@@ -170,6 +191,10 @@
   .file-info strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .file-info span { color: var(--muted); font-size: 12px; }
   .file-note { display: flex; gap: 6px; align-items: center; font-size: 11.5px; color: var(--muted); }
+  .file-warn { display: flex; gap: 8px; align-items: flex-start; padding: 9px 11px; border-radius: var(--radius-sm); font-size: 12px; line-height: 1.55;
+    color: var(--text-2); background: color-mix(in srgb, var(--warn) 12%, transparent); border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent); }
+  .file-warn :global(svg) { color: var(--warn); flex: none; margin-top: 2px; }
+  .file-warn strong { color: var(--text); }
   .file-preview { flex: 1; margin: 0; overflow: auto; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--input-bg); border: 1px solid var(--border); font-size: 11.5px; line-height: 1.55; color: var(--text-2); white-space: pre; }
 
   .batch-head { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--border); font-size: 12.5px; color: var(--text-2); }

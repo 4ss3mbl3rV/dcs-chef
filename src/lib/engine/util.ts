@@ -138,3 +138,50 @@ export function concatBytes(parts: Uint8Array[]): Uint8Array {
   for (const p of parts) { out.set(p, o); o += p.length; }
   return out;
 }
+
+/** How output should be displayed: clean text, text containing control bytes (e.g. NULs in UTF-16), or binary. */
+export type TextKind = 'text' | 'controls' | 'binary';
+
+export function classifyBytes(b: Uint8Array, sample = 65536): TextKind {
+  if (isProbablyText(b, Math.min(sample, 4096))) return 'text';
+  const n = Math.min(b.length, sample);
+  if (!n) return 'text';
+  let printable = 0, nul = 0, high = 0;
+  for (let i = 0; i < n; i++) {
+    const c = b[i];
+    if (c === 0) nul++;
+    else if ((c >= 32 && c < 127) || c === 9 || c === 10 || c === 13) printable++;
+    else if (c >= 0x80) high++;
+  }
+  // Mostly printable once NULs are ignored (UTF-16 text, NUL-padded strings, logs with stray control bytes)
+  if ((printable + nul) / n >= 0.9 && printable / n >= 0.3) return 'controls';
+  // Valid UTF-8 heavy in non-ASCII (e.g. Lao/Thai text with a few control bytes)
+  if ((printable + high) / n >= 0.9) {
+    try { new TextDecoder('utf-8', { fatal: true }).decode(b.subarray(0, Math.max(0, n - 4))); return 'controls'; } catch { /* binary */ }
+  }
+  return 'binary';
+}
+
+/** UTF-16 detection: BOM, or zero bytes concentrated on one side of each code unit. */
+export function utf16Kind(b: Uint8Array): 'LE' | 'BE' | null {
+  if (b.length >= 2 && b[0] === 0xff && b[1] === 0xfe) return 'LE';
+  if (b.length >= 2 && b[0] === 0xfe && b[1] === 0xff) return 'BE';
+  const n = Math.min(b.length, 8192) & ~1;
+  if (n < 8) return null;
+  let zEven = 0, zOdd = 0, pEven = 0, pOdd = 0;
+  for (let i = 0; i < n; i += 2) {
+    const e = b[i], o = b[i + 1];
+    if (e === 0) zEven++; else if ((e >= 32 && e < 127) || e === 9 || e === 10 || e === 13) pEven++;
+    if (o === 0) zOdd++; else if ((o >= 32 && o < 127) || o === 9 || o === 10 || o === 13) pOdd++;
+  }
+  const units = n / 2;
+  if (zOdd / units >= 0.6 && pEven / units >= 0.6 && zEven / units < 0.2) return 'LE';
+  if (zEven / units >= 0.6 && pOdd / units >= 0.6 && zOdd / units < 0.2) return 'BE';
+  return null;
+}
+
+/** Decode bytes for the text view, drawing control characters as visible symbols (␀ ␛ …) like CyberChef. */
+export function renderControls(b: Uint8Array): string {
+  return new TextDecoder('utf-8').decode(b).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g,
+    (c) => String.fromCharCode(c === '\x7f' ? 0x2421 : 0x2400 + c.charCodeAt(0)));
+}

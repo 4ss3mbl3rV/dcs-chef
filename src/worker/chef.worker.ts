@@ -11,8 +11,9 @@ import { runRecipe, firstActiveStep } from '../lib/engine/runner';
 import { Dish } from '../lib/engine/dish';
 import { suggest } from '../lib/engine/magic';
 import { detectFileType } from '../lib/engine/filetype';
-import { isProbablyText, utf8Decode, latin1Decode } from '../lib/engine/util';
-import type { BakeInput, BakeResult, RecipeStep } from '../lib/engine/types';
+import { utf8Decode, latin1Decode, classifyBytes } from '../lib/engine/util';
+import { MAX_IN_MEMORY_BYTES, type BakeError, type BakeInput, type BakeResult, type RecipeStep } from '../lib/engine/types';
+import { formatBytes } from '../lib/engine/util';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -61,6 +62,7 @@ async function bake(msg: BakeMsg): Promise<void> {
       dish = Dish.from(out);
       startAt = first + 1;
     } else if (input.kind === 'file') {
+      if (input.file.size > MAX_IN_MEMORY_BYTES) throw Object.assign(new Error('too large'), { name: 'TooLargeError' });
       dish = new Dish(new Uint8Array(await input.file.arrayBuffer()));
     } else if (input.kind === 'bytes') {
       dish = new Dish(input.bytes);
@@ -68,7 +70,15 @@ async function bake(msg: BakeMsg): Promise<void> {
       dish = new Dish(input.text);
     }
   } catch (e: any) {
-    const r: BakeResult = { id: msg.id, ok: false, error: { step: first, op: firstOp?.name ?? '', message: e?.message ?? String(e) }, ms: performance.now() - t0 };
+    // File handles go stale if the file changes on disk after it was opened (browser security rule).
+    const unreadable = e?.name === 'NotReadableError' || e?.name === 'NotFoundError' || e?.name === 'SecurityError';
+    const size = input.kind === 'file' ? input.file.size : 0;
+    const error: BakeError = e?.name === 'TooLargeError' || (unreadable && size > MAX_IN_MEMORY_BYTES)
+      ? { step: -1, op: '', code: 'too-large', message: `This file is ${formatBytes(size)}. Browsers can't load more than 2 GB into memory at once, so “${firstOp?.name ?? 'this recipe'}” can't run on it. Operations that stream — hashes, CRC, Entropy and Frequency distribution — work on files of any size when they are the first step. For a large archive such as .tar.gz, extract it on your computer first, then drop the extracted folder here to process its files in batch mode.` }
+      : unreadable
+      ? { step: -1, op: '', code: 'unreadable', message: `Can't read the input file any more${'name' in input && input.name ? ` (“${input.name}”)` : ''}. It was changed, moved or deleted after you opened it, or access to it was lost (e.g. a cloud file that went offline). Open the file again.` }
+      : { step: first, op: firstOp?.name ?? '', message: e?.message ?? String(e) };
+    const r: BakeResult = { id: msg.id, ok: false, error, ms: performance.now() - t0 };
     self.postMessage({ type: 'result', result: r });
     return;
   }
@@ -77,7 +87,8 @@ async function bake(msg: BakeMsg): Promise<void> {
   const out = outcome.dish;
   const nativeString = out.native === 'string';
   const bytes = out.bytes;
-  const isText = nativeString || isProbablyText(bytes);
+  const textKind = nativeString ? 'text' : classifyBytes(bytes);
+  const isText = textKind === 'text';
   let preview = '';
   if (msg.previewLimit > 0) {
     if (nativeString) preview = out.string.length > msg.previewLimit ? out.string.slice(0, msg.previewLimit) : out.string;
@@ -92,7 +103,7 @@ async function bake(msg: BakeMsg): Promise<void> {
   const ft = !isText ? detectFileType(bytes) : null;
 
   const result: BakeResult = {
-    id: msg.id, ok: !outcome.error, bytes, preview, isText, size: bytes.length,
+    id: msg.id, ok: !outcome.error, bytes, preview, isText, textKind, size: bytes.length,
     ms: performance.now() - t0, error: outcome.error, stoppedAt: outcome.stoppedAt, hint,
     fileType: ft ? `${ft.name}|${ft.ext}|${ft.mime}` : null,
     outputType: out.native,

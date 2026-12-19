@@ -24,7 +24,14 @@ export interface InputFile {
   name: string;
   size: number;
   file: Blob;
+  /** true = copied into memory when opened (immune to later changes on disk). */
+  inMemory?: boolean;
 }
+
+/** Files up to this size are copied into memory when opened, so they stay readable even if
+ *  the file on disk is later changed, moved, deleted or goes offline. Bigger files stream from disk. */
+export const SNAPSHOT_FILE_LIMIT = 256 * 1024 * 1024;
+export const SNAPSHOT_TOTAL_LIMIT = 512 * 1024 * 1024;
 
 export interface FileResult {
   status: 'queued' | 'running' | 'done' | 'error';
@@ -205,8 +212,41 @@ class AppState {
   }
 
   // ---------------- Input ----------------
-  setFiles(list: { name: string; file: Blob }[], append = false) {
-    const mapped = list.map((f) => ({ id: fileSeq++, name: f.name, size: f.file.size, file: f.file }));
+  /**
+   * Open files from disk (drop, picker, folder, paste). Copies them into memory first where
+   * size allows — the browser only keeps a pointer to a picked file, and that pointer breaks
+   * (NotReadableError) if the file changes on disk before the next bake.
+   */
+  async addFiles(list: { name: string; file: Blob }[], append = false) {
+    let budget = SNAPSHOT_TOTAL_LIMIT - (append ? this.files.reduce((a, f) => a + (f.inMemory ? f.size : 0), 0) : 0);
+    const out: { name: string; file: Blob; inMemory?: boolean }[] = new Array(list.length);
+    const failed: string[] = [];
+    let next = 0;
+    const worker = async () => {
+      while (next < list.length) {
+        const i = next++;
+        const f = list[i];
+        const isDiskFile = typeof File !== 'undefined' && f.file instanceof File;
+        if (!isDiskFile) { out[i] = { ...f, inMemory: true }; continue; }
+        if (f.file.size > SNAPSHOT_FILE_LIMIT || f.file.size > budget) { out[i] = f; continue; }
+        budget -= f.file.size;
+        try {
+          out[i] = { name: f.name, file: new Blob([await f.file.arrayBuffer()], { type: f.file.type }), inMemory: true };
+        } catch {
+          failed.push(f.name);
+          budget += f.file.size;
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(8, list.length) }, worker));
+    const ok = out.filter(Boolean);
+    if (failed.length) this.toast(`Couldn't read ${failed.length === 1 ? `“${failed[0]}”` : `${failed.length} files`} — check the file still exists and you have access`, 'err');
+    if (ok.length) this.setFiles(ok, append);
+    return ok.length;
+  }
+
+  setFiles(list: { name: string; file: Blob; inMemory?: boolean }[], append = false) {
+    const mapped = list.map((f) => ({ id: fileSeq++, name: f.name, size: f.file.size, file: f.file, inMemory: f.inMemory ?? !(typeof File !== 'undefined' && f.file instanceof File) }));
     this.files = append ? [...this.files, ...mapped] : mapped;
     this.selected = 0;
     this.results = this.files.map(() => ({ status: 'queued' }));
@@ -278,7 +318,7 @@ class AppState {
       } else {
         this.results[i] = {
           status: r.ok ? 'done' : 'error', blob: new Blob([r.bytes! as BlobPart]), size: r.size, ms: r.ms, isText: r.isText,
-          error: r.error ? `Step ${r.error.step + 1} (${r.error.op}): ${r.error.message}` : undefined, fileType: r.fileType,
+          error: r.error ? (r.error.step >= 0 ? `Step ${r.error.step + 1} (${r.error.op}): ${r.error.message}` : r.error.message) : undefined, fileType: r.fileType,
         };
         if (!r.ok) stats.errors++;
         stats.outBytes += r.size ?? 0;

@@ -67,9 +67,17 @@ export interface BakeError {
   step: number;
   op: string;
   message: string;
+  /** Set when the problem is the input file itself rather than a recipe step. */
+  code?: 'unreadable' | 'too-large';
 }
 
+/** Chrome can't read a file larger than this into memory in one piece (measured: fails at 2.05 GB). */
+export const MAX_IN_MEMORY_BYTES = 2 * 1024 * 1024 * 1024 - 1;
+
 export interface MagicHint {
+  /** Full suggested chain, e.g. [From Base64, Decode text (UTF-16LE)] */
+  steps: { op: string; args: unknown[] }[];
+  /** First step (kept for convenience) */
   op: string;
   args: unknown[];
   label: string;
@@ -83,6 +91,8 @@ export interface BakeResult {
   /** Decoded preview for display (capped). */
   preview?: string;
   isText?: boolean;
+  /** 'text' | 'controls' (text with NULs/control bytes, e.g. UTF-16) | 'binary' */
+  textKind?: 'text' | 'controls' | 'binary';
   outputType?: DataType;
   size?: number;
   ms?: number;
